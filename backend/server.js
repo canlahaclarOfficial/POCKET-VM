@@ -5,6 +5,7 @@ import os from "node:os";
 
 import { CONFIG } from "./config.js";
 import apiRouter from "./routes.js";
+import vmRouter from "./vm-routes.js";
 
 const app = express();
 
@@ -13,10 +14,10 @@ const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, "..");
 
 app.use(express.json({ limit: "1mb" }));
-
 app.use(express.static(path.join(rootDir, "frontend")));
 
 app.use("/api", apiRouter);
+app.use("/api/vms", vmRouter);
 
 app.get("/api/system", (req, res) => {
   res.json({
@@ -24,7 +25,6 @@ app.get("/api/system", (req, res) => {
     architecture: os.arch(),
     totalMemory: os.totalmem(),
     freeMemory: os.freemem(),
-    hostname: os.hostname(),
     cpus: os.cpus().length
   });
 });
@@ -40,13 +40,10 @@ app.use((req, res) => {
 });
 
 app.listen(CONFIG.port, CONFIG.host, () => {
-  console.log("");
   console.log("================================");
   console.log("          POCKET VM");
   console.log("================================");
-  console.log("Founder & Project Developer");
-  console.log(CONFIG.developer);
-  console.log("--------------------------------");
+  console.log("Founder:", CONFIG.developer);
   console.log(`Server: http://${CONFIG.host}:${CONFIG.port}`);
   console.log("================================");
 });
