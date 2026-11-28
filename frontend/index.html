@@ -1,0 +1,113 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="theme-color" content="#101713">
+  <meta name="description" content="POCKET VM - Mobile Virtualization Platform">
+  <title>POCKET VM | Virtualization Platform</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-icon">P</div>
+        <div>
+          <h2>POCKET VM</h2>
+          <span>VIRTUALIZATION</span>
+        </div>
+      </div>
+
+      <nav>
+        <a class="nav-link active" href="#dashboard">Dashboard</a>
+        <a class="nav-link" href="#machines">Virtual Machines</a>
+        <a class="nav-link" href="#system">System Information</a>
+        <a class="nav-link" href="#about">About</a>
+      </nav>
+
+      <div class="sidebar-footer">
+        <span class="status-dot"></span>
+        Local environment
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="topbar">
+        <div>
+          <span class="eyebrow">MOBILE VIRTUALIZATION PLATFORM</span>
+          <h1>Dashboard</h1>
+        </div>
+        <div class="system-status">
+          <span class="status-dot"></span>
+          <span id="connection-status">Connecting...</span>
+        </div>
+      </header>
+
+      <section class="welcome-card" id="dashboard">
+        <div>
+          <span class="eyebrow">YOUR VIRTUAL ENVIRONMENT</span>
+          <h2>Manage your machines.</h2>
+          <p>Create and manage Linux virtual machines directly from your Android device.</p>
+          <a href="#machines" class="primary-button">View machines</a>
+        </div>
+        <div class="welcome-symbol">PVM</div>
+      </section>
+
+      <section class="section" id="machines">
+        <div class="section-heading">
+          <div>
+            <span class="eyebrow">VIRTUALIZATION</span>
+            <h2>Virtual Machines</h2>
+          </div>
+          <span class="count-label" id="vm-count">0 machines</span>
+        </div>
+
+        <div class="empty-state">
+          <div class="empty-icon">+</div>
+          <h3>No virtual machines yet</h3>
+          <p>Your virtual machines will appear here when VM management is configured.</p>
+        </div>
+      </section>
+
+      <section class="section" id="system">
+        <div class="section-heading">
+          <div>
+            <span class="eyebrow">DEVICE</span>
+            <h2>System information</h2>
+          </div>
+        </div>
+
+        <div class="info-grid">
+          <div class="info-card">
+            <span>Platform</span>
+            <strong id="platform">Loading...</strong>
+          </div>
+          <div class="info-card">
+            <span>Architecture</span>
+            <strong id="architecture">Loading...</strong>
+          </div>
+          <div class="info-card">
+            <span>CPU cores</span>
+            <strong id="cpu-count">Loading...</strong>
+          </div>
+          <div class="info-card">
+            <span>Memory</span>
+            <strong id="memory">Loading...</strong>
+          </div>
+        </div>
+      </section>
+
+      <footer id="about">
+        <div class="footer-brand">POCKET VM</div>
+        <p>Founded &amp; Developed by <strong>Can Lahaclar</strong></p>
+        <span>Founder &amp; Project Developer</span>
+        <p class="copyright">Mobile Virtualization Platform · Powered by QEMU</p>
+      </footer>
+    </main>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
