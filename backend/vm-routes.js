@@ -1,8 +1,11 @@
 import express from "express";
+
 import {
   createVirtualMachine,
   listVirtualMachines,
-  getVirtualMachine
+  getVirtualMachine,
+  startVirtualMachine,
+  stopVirtualMachine
 } from "./vm-manager.js";
 
 const router = express.Router();
@@ -16,10 +19,10 @@ router.get("/", async (req, res) => {
       count: machines.length,
       machines
     });
-  } catch {
+  } catch (error) {
     res.status(500).json({
       success: false,
-      error: "Could not list virtual machines."
+      error: error.message
     });
   }
 });
@@ -49,30 +52,43 @@ router.get("/:id", async (req, res) => {
 
 router.post("/", async (req, res) => {
   try {
-    const { name, memory, cpus, diskSize } = req.body || {};
-
-    const diskMatch =
-      typeof diskSize === "string" &&
-      diskSize.match(/^([1-9][0-9]*)G$/);
-
-    if (!diskMatch || Number(diskMatch[1]) > 32) {
-      return res.status(400).json({
-        success: false,
-        error: "Disk size must be between 1G and 32G."
-      });
-    }
-
-    const machine = await createVirtualMachine({
-      name,
-      memory,
-      cpus,
-      diskSize
-    });
+    const machine = await createVirtualMachine(req.body || {});
 
     res.status(201).json({
       success: true,
-      message: "Virtual machine created.",
       machine
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+router.post("/:id/start", async (req, res) => {
+  try {
+    const result = await startVirtualMachine(req.params.id);
+
+    res.json({
+      success: true,
+      ...result
+    });
+  } catch (error) {
+    res.status(400).json({
+      success: false,
+      error: error.message
+    });
+  }
+});
+
+router.post("/:id/stop", async (req, res) => {
+  try {
+    const result = await stopVirtualMachine(req.params.id);
+
+    res.json({
+      success: true,
+      ...result
     });
   } catch (error) {
     res.status(400).json({
