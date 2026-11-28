@@ -1,0 +1,23 @@
+{
+  "name": "pocket-vm",
+  "version": "1.0.0",
+  "description": "Android mobile virtualization platform powered by QEMU",
+  "type": "module",
+  "main": "backend/server.js",
+  "scripts": {
+    "start": "node backend/server.js",
+    "dev": "node --watch backend/server.js"
+  },
+  "keywords": [
+    "android",
+    "termux",
+    "qemu",
+    "virtual-machine",
+    "virtualization"
+  ],
+  "author": "Can Lahaclar",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^5.1.0"
+  }
+}
