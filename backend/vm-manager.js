@@ -3,12 +3,11 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 
 const DATA_DIR = path.resolve("data/vms");
+const runningProcesses = new Map();
 
 function validateName(name) {
-  return (
-    typeof name === "string" &&
-    /^[a-zA-Z0-9_-]{1,32}$/.test(name)
-  );
+  return typeof name === "string" &&
+    /^[a-zA-Z0-9_-]{1,32}$/.test(name);
 }
 
 function runCommand(command, args) {
@@ -21,13 +20,38 @@ function runCommand(command, args) {
     child.on("error", reject);
 
     child.on("close", (code) => {
-      if (code === 0) {
-        resolve();
-      } else {
-        reject(new Error("Disk creation failed."));
-      }
+      if (code === 0) resolve();
+      else reject(new Error("Disk creation failed."));
     });
   });
+}
+
+async function readConfig(id) {
+  if (!validateName(id)) {
+    throw new Error("Invalid virtual machine ID.");
+  }
+
+  const configPath = path.join(DATA_DIR, id, "config.json");
+
+  try {
+    return JSON.parse(await fs.readFile(configPath, "utf8"));
+  } catch (error) {
+    if (error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+async function saveConfig(config) {
+  const configPath = path.join(
+    DATA_DIR,
+    config.id,
+    "config.json"
+  );
+
+  await fs.writeFile(
+    configPath,
+    JSON.stringify(config, null, 2)
+  );
 }
 
 export async function createVirtualMachine(options) {
@@ -47,9 +71,10 @@ export async function createVirtualMachine(options) {
 
   if (
     typeof diskSize !== "string" ||
-    !/^[1-9][0-9]*(G)$/.test(diskSize)
+    !/^[1-9][0-9]*G$/.test(diskSize) ||
+    Number.parseInt(diskSize, 10) > 32
   ) {
-    throw new Error("Disk size must be specified in GB, e.g. 8G.");
+    throw new Error("Disk size must be between 1G and 32G.");
   }
 
   await fs.mkdir(DATA_DIR, { recursive: true });
@@ -60,21 +85,15 @@ export async function createVirtualMachine(options) {
     await fs.access(vmPath);
     throw new Error("A VM with this name already exists.");
   } catch (error) {
-    if (error.code !== "ENOENT") {
-      throw error;
-    }
+    if (error.code !== "ENOENT") throw error;
   }
 
   await fs.mkdir(vmPath);
 
   try {
-    const diskPath = path.join(vmPath, "disk.qcow2");
-
     await runCommand("qemu-img", [
-      "create",
-      "-f",
-      "qcow2",
-      diskPath,
+      "create", "-f", "qcow2",
+      path.join(vmPath, "disk.qcow2"),
       diskSize
     ]);
 
@@ -85,23 +104,16 @@ export async function createVirtualMachine(options) {
       cpus,
       disk: "disk.qcow2",
       diskSize,
+      iso: null,
       architecture: "aarch64",
       status: "stopped",
       createdAt: new Date().toISOString()
     };
 
-    await fs.writeFile(
-      path.join(vmPath, "config.json"),
-      JSON.stringify(config, null, 2)
-    );
-
+    await saveConfig(config);
     return config;
   } catch (error) {
-    await fs.rm(vmPath, {
-      recursive: true,
-      force: true
-    });
-
+    await fs.rm(vmPath, { recursive: true, force: true });
     throw error;
   }
 }
@@ -120,15 +132,12 @@ export async function listVirtualMachines() {
       continue;
     }
 
-    try {
-      const configPath = path.join(DATA_DIR, entry.name, "config.json");
-      const config = JSON.parse(
-        await fs.readFile(configPath, "utf8")
-      );
-
+    const config = await readConfig(entry.name);
+    if (config) {
+      config.status = runningProcesses.has(entry.name)
+        ? "running"
+        : "stopped";
       machines.push(config);
-    } catch {
-      continue;
     }
   }
 
@@ -136,19 +145,46 @@ export async function listVirtualMachines() {
 }
 
 export async function getVirtualMachine(id) {
-  if (!validateName(id)) {
-    throw new Error("Invalid virtual machine ID.");
-  }
+  const config = await readConfig(id);
 
-  const configPath = path.join(DATA_DIR, id, "config.json");
+  if (!config) return null;
 
-  try {
-    return JSON.parse(await fs.readFile(configPath, "utf8"));
-  } catch (error) {
-    if (error.code === "ENOENT") {
-      return null;
-    }
+  config.status = runningProcesses.has(id)
+    ? "running"
+    : "stopped";
 
-    throw error;
-  }
+  return config;
 }
+
+export async function setVirtualMachineIso(id, isoPath) {
+  const config = await readConfig(id);
+
+  if (!config) {
+    throw new Error("Virtual machine not found.");
+  }
+
+  if (runningProcesses.has(id)) {
+    throw new Error("Stop the VM before changing its ISO.");
+  }
+
+  if (typeof isoPath !== "string" || !path.isAbsolute(isoPath)) {
+    throw new Error("ISO path must be an absolute path.");
+  }
+
+  const resolvedPath = path.resolve(isoPath);
+
+  if (!resolvedPath.toLowerCase().endsWith(".iso")) {
+    throw new Error("Only ISO files are supported.");
+  }
+
+  const stat = await fs.stat(resolvedPath);
+
+  if (!stat.isFile()) {
+    throw new Error("ISO file not found.");
+  }
+
+  config.iso = resolvedPath;
+  await saveConfig(config);
+
+  return config;
+      }
