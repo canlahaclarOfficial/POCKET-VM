@@ -3,27 +3,24 @@ import path from "node:path";
 import { spawn } from "node:child_process";
 
 const DATA_DIR = path.resolve("data/vms");
+const QEMU_BINARY = "qemu-system-aarch64";
 const runningProcesses = new Map();
 
+const QEMU_DIR = path.join(
+  process.env.PREFIX || "",
+  "share/qemu"
+);
+
+const FIRMWARE_CODE = path.join(
+  QEMU_DIR,
+  "edk2-aarch64-code.fd"
+);
+
 function validateName(name) {
-  return typeof name === "string" &&
-    /^[a-zA-Z0-9_-]{1,32}$/.test(name);
-}
-
-function runCommand(command, args) {
-  return new Promise((resolve, reject) => {
-    const child = spawn(command, args, {
-      stdio: "ignore",
-      timeout: 60000
-    });
-
-    child.on("error", reject);
-
-    child.on("close", (code) => {
-      if (code === 0) resolve();
-      else reject(new Error("Disk creation failed."));
-    });
-  });
+  return (
+    typeof name === "string" &&
+    /^[a-zA-Z0-9_-]{1,32}$/.test(name)
+  );
 }
 
 async function readConfig(id) {
@@ -31,10 +28,16 @@ async function readConfig(id) {
     throw new Error("Invalid virtual machine ID.");
   }
 
-  const configPath = path.join(DATA_DIR, id, "config.json");
+  const configPath = path.join(
+    DATA_DIR,
+    id,
+    "config.json"
+  );
 
   try {
-    return JSON.parse(await fs.readFile(configPath, "utf8"));
+    return JSON.parse(
+      await fs.readFile(configPath, "utf8")
+    );
   } catch (error) {
     if (error.code === "ENOENT") return null;
     throw error;
@@ -91,11 +94,25 @@ export async function createVirtualMachine(options) {
   await fs.mkdir(vmPath);
 
   try {
-    await runCommand("qemu-img", [
-      "create", "-f", "qcow2",
-      path.join(vmPath, "disk.qcow2"),
-      diskSize
-    ]);
+    await new Promise((resolve, reject) => {
+      const child = spawn("qemu-img", [
+        "create",
+        "-f",
+        "qcow2",
+        path.join(vmPath, "disk.qcow2"),
+        diskSize
+      ], {
+        stdio: "ignore",
+        timeout: 60000
+      });
+
+      child.once("error", reject);
+
+      child.once("close", (code) => {
+        if (code === 0) resolve();
+        else reject(new Error("Disk creation failed."));
+      });
+    });
 
     const config = {
       id: name,
@@ -113,7 +130,11 @@ export async function createVirtualMachine(options) {
     await saveConfig(config);
     return config;
   } catch (error) {
-    await fs.rm(vmPath, { recursive: true, force: true });
+    await fs.rm(vmPath, {
+      recursive: true,
+      force: true
+    });
+
     throw error;
   }
 }
@@ -133,10 +154,12 @@ export async function listVirtualMachines() {
     }
 
     const config = await readConfig(entry.name);
+
     if (config) {
       config.status = runningProcesses.has(entry.name)
         ? "running"
         : "stopped";
+
       machines.push(config);
     }
   }
@@ -167,8 +190,11 @@ export async function setVirtualMachineIso(id, isoPath) {
     throw new Error("Stop the VM before changing its ISO.");
   }
 
-  if (typeof isoPath !== "string" || !path.isAbsolute(isoPath)) {
-    throw new Error("ISO path must be an absolute path.");
+  if (
+    typeof isoPath !== "string" ||
+    !path.isAbsolute(isoPath)
+  ) {
+    throw new Error("Invalid ISO path.");
   }
 
   const resolvedPath = path.resolve(isoPath);
@@ -187,4 +213,115 @@ export async function setVirtualMachineIso(id, isoPath) {
   await saveConfig(config);
 
   return config;
-      }
+}
+
+export async function startVirtualMachine(id) {
+  const config = await readConfig(id);
+
+  if (!config) {
+    throw new Error("Virtual machine not found.");
+  }
+
+  if (runningProcesses.has(id)) {
+    throw new Error("Virtual machine is already running.");
+  }
+
+  if (!config.iso) {
+    throw new Error("Attach an ISO before starting the VM.");
+  }
+
+  const vmPath = path.join(DATA_DIR, id);
+  const diskPath = path.join(vmPath, config.disk);
+  const varsPath = path.join(vmPath, "vars.fd");
+
+  await fs.access(config.iso);
+  await fs.access(diskPath);
+  await fs.access(varsPath);
+  await fs.access(FIRMWARE_CODE);
+
+  const args = [
+    "-machine", "virt",
+    "-cpu", "cortex-a57",
+    "-smp", String(config.cpus),
+    "-m", String(config.memory),
+
+    "-drive",
+    `if=pflash,format=raw,readonly=on,file=${FIRMWARE_CODE}`,
+
+    "-drive",
+    `if=pflash,format=raw,file=${varsPath}`,
+
+    "-drive",
+    `if=none,id=disk0,format=qcow2,file=${diskPath}`,
+
+    "-device", "virtio-blk-device,drive=disk0",
+    "-device", "virtio-gpu-pci",
+
+    "-cdrom", config.iso,
+    "-boot", "order=d",
+
+    "-vnc", "127.0.0.1:0"
+  ];
+
+  const child = spawn(QEMU_BINARY, args, {
+    stdio: "ignore"
+  });
+
+  runningProcesses.set(id, child);
+
+  child.once("error", () => {
+    runningProcesses.delete(id);
+  });
+
+  child.once("exit", () => {
+    runningProcesses.delete(id);
+  });
+
+  await new Promise((resolve, reject) => {
+    child.once("spawn", resolve);
+
+    child.once("error", (error) => {
+      reject(new Error(`QEMU failed: ${error.message}`));
+    });
+  });
+
+  return {
+    id,
+    status: "running",
+    vncAddress: "127.0.0.1",
+    vncPort: 5900
+  };
+}
+
+export async function stopVirtualMachine(id) {
+  const child = runningProcesses.get(id);
+
+  if (!child) {
+    throw new Error("Virtual machine is not running.");
+  }
+
+  await new Promise((resolve, reject) => {
+    const timeout = setTimeout(() => {
+      child.kill("SIGKILL");
+    }, 5000);
+
+    child.once("exit", () => {
+      clearTimeout(timeout);
+      resolve();
+    });
+
+    child.once("error", (error) => {
+      clearTimeout(timeout);
+      reject(error);
+    });
+
+    child.kill("SIGTERM");
+  });
+
+  runningProcesses.delete(id);
+
+  return {
+    id,
+    status: "stopped"
+  };
+                 }
