@@ -4,6 +4,10 @@ import {
   listVirtualMachines,
   getVirtualMachine
 } from "./vm-manager.js";
+import {
+  listImages,
+  createImage
+} from "./image-manager.js";
 
 const router = express.Router();
 
@@ -55,6 +59,31 @@ router.get("/vms/:id", async (req, res) => {
   } catch {
     res.status(400).json({
       error: "Invalid virtual machine ID."
+    });
+  }
+});
+
+router.get("/images", async (req, res) => {
+  try {
+    const images = await listImages();
+    res.json({ images });
+  } catch {
+    res.status(500).json({
+      error: "Unable to list disk images."
+    });
+  }
+});
+
+router.post("/images", async (req, res) => {
+  try {
+    const { name, size } = req.body;
+
+    const image = await createImage(name, size);
+
+    res.status(201).json(image);
+  } catch (error) {
+    res.status(400).json({
+      error: error.message || "Unable to create disk image."
     });
   }
 });
