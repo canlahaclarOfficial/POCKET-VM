@@ -6,6 +6,7 @@ import os from "node:os";
 import { CONFIG } from "./config.js";
 import apiRouter from "./routes.js";
 import vmRouter from "./vm-routes.js";
+import isoRouter from "./iso-routes.js";
 
 const app = express();
 
@@ -18,6 +19,7 @@ app.use(express.static(path.join(rootDir, "frontend")));
 
 app.use("/api", apiRouter);
 app.use("/api/vms", vmRouter);
+app.use("/api/isos", isoRouter);
 
 app.get("/api/system", (req, res) => {
   res.json({
