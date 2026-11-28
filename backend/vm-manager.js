@@ -1,9 +1,12 @@
+
 import fs from "node:fs/promises";
 import path from "node:path";
 import { spawn } from "node:child_process";
 
 const DATA_DIR = path.resolve("data/vms");
+const LOG_DIR = path.resolve("logs");
 const QEMU_BINARY = "qemu-system-aarch64";
+
 const runningProcesses = new Map();
 
 const QEMU_DIR = path.join(
@@ -101,10 +104,7 @@ export async function createVirtualMachine(options) {
         "qcow2",
         path.join(vmPath, "disk.qcow2"),
         diskSize
-      ], {
-        stdio: "ignore",
-        timeout: 60000
-      });
+      ]);
 
       child.once("error", reject);
 
@@ -239,6 +239,13 @@ export async function startVirtualMachine(id) {
   await fs.access(varsPath);
   await fs.access(FIRMWARE_CODE);
 
+  await fs.mkdir(LOG_DIR, { recursive: true });
+
+  const logPath = path.join(LOG_DIR, `qemu-${id}.log`);
+
+  const logStream = await fs.open(logPath, "a");
+  await logStream.close();
+
   const args = [
     "-machine", "virt",
     "-cpu", "cortex-a57",
@@ -255,41 +262,65 @@ export async function startVirtualMachine(id) {
     `if=none,id=disk0,format=qcow2,file=${diskPath}`,
 
     "-device", "virtio-blk-device,drive=disk0",
+
+    "-device", "virtio-scsi-device,id=scsi0",
+
+    "-drive",
+    `if=none,id=cd0,media=cdrom,readonly=on,format=raw,file=${config.iso}`,
+
+    "-device", "scsi-cd,drive=cd0,bus=scsi0.0",
+
     "-device", "virtio-gpu-pci",
 
-    "-cdrom", config.iso,
-    "-boot", "order=d",
+    "-boot", "order=d,menu=on",
 
     "-vnc", "127.0.0.1:0"
   ];
 
   const child = spawn(QEMU_BINARY, args, {
-    stdio: "ignore"
+    stdio: ["ignore", "pipe", "pipe"]
   });
+
+  const output = await fs.open(logPath, "a");
+
+  child.stdout.pipe(output.createWriteStream());
+  child.stderr.pipe(output.createWriteStream());
 
   runningProcesses.set(id, child);
 
-  child.once("error", () => {
+  child.once("error", (error) => {
     runningProcesses.delete(id);
+    output.appendFile(`\nQEMU ERROR: ${error.message}\n`).catch(() => {});
+    output.close().catch(() => {});
   });
 
-  child.once("exit", () => {
+  child.once("exit", (code, signal) => {
     runningProcesses.delete(id);
+    output.appendFile(
+      `\nQEMU EXIT: code=${code}, signal=${signal}\n`
+    ).catch(() => {});
+    output.close().catch(() => {});
   });
 
-  await new Promise((resolve, reject) => {
-    child.once("spawn", resolve);
+  try {
+    await new Promise((resolve, reject) => {
+      child.once("spawn", resolve);
 
-    child.once("error", (error) => {
-      reject(new Error(`QEMU failed: ${error.message}`));
+      child.once("error", (error) => {
+        reject(new Error(`QEMU failed: ${error.message}`));
+      });
     });
-  });
+  } catch (error) {
+    runningProcesses.delete(id);
+    throw error;
+  }
 
   return {
     id,
     status: "running",
     vncAddress: "127.0.0.1",
-    vncPort: 5900
+    vncPort: 5900,
+    logFile: logPath
   };
 }
 
@@ -324,4 +355,4 @@ export async function stopVirtualMachine(id) {
     id,
     status: "stopped"
   };
-                 }
+}
